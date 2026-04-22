@@ -1,0 +1,73 @@
+name: Build iOS IPA
+
+# Triggers: every push to main, every PR, and a manual "Run workflow" button in GitHub UI.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:   # enables manual trigger from GitHub UI
+
+jobs:
+  build-ios:
+    name: Build unsigned iOS IPA
+    runs-on: macos-latest   # GitHub-provided Mac runner
+
+    steps:
+      # 1. Pull the repo
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Install Flutter (stable channel, latest)
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # 3. Confirm environment
+      - name: Flutter doctor
+        run: flutter doctor -v
+
+      # 4. Pull Dart dependencies
+      - name: Install Flutter packages
+        run: flutter pub get
+
+      # 5. Pull CocoaPods (iOS native plugin frameworks)
+      - name: Install CocoaPods
+        working-directory: ios
+        run: |
+          pod repo update
+          pod install
+
+      # 6. Build an unsigned iOS archive. --no-codesign skips signing entirely,
+      #    which is fine for producing an artifact you can later sign or
+      #    sideload via AltStore / Sideloadly. For a signed IPA that
+      #    installs cleanly, add signing secrets and use flutter build ipa.
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign
+
+      # 7. Package the .app into an unsigned .ipa bundle
+      - name: Package unsigned IPA
+        run: |
+          cd build/ios/iphoneos
+          mkdir -p Payload
+          cp -r Runner.app Payload/
+          zip -qr WhisperAI-unsigned.ipa Payload
+          ls -lh WhisperAI-unsigned.ipa
+
+      # 8. Upload the IPA as a downloadable artifact on the GitHub Actions run page
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WhisperAI-iOS-unsigned-ipa
+          path: build/ios/iphoneos/WhisperAI-unsigned.ipa
+          retention-days: 30
+
+      # 9. Also upload the raw .app bundle in case someone wants to sign it later
+      - name: Upload .app bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WhisperAI-iOS-app-bundle
+          path: build/ios/iphoneos/Runner.app
+          retention-days: 30
